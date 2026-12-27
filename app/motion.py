@@ -91,17 +91,23 @@ def _ease(t):
     return 0.5 - 0.5 * math.cos(math.pi * t)  # chậm - nhanh - chậm như máy quay thật
 
 
-def _frame(src, move, progress):
-    W, H = config.WIDTH, config.HEIGHT
+def crop_rect(sw, sh, move, progress):
+    """Vùng ảnh gốc (left, top, vw, vh) được phóng lên toàn khung tại thời điểm progress.
+    z >= 1 nên vw <= sw; tâm bị kẹp trong [vw/2, sw - vw/2] nên 0 <= left và left + vw <= sw
+    (tương tự theo chiều dọc): khung hình không bao giờ lộ viền đen."""
     (z0, x0, y0), (z1, x1, y1) = move
     e = _ease(progress)
-    z = z0 + (z1 - z0) * e
-    vw, vh = src.width / z, src.height / z
-    cx = min(max((x0 + (x1 - x0) * e) * src.width, vw / 2), src.width - vw / 2)
-    cy = min(max((y0 + (y1 - y0) * e) * src.height, vh / 2), src.height - vh / 2)
-    return src.transform(
-        (W, H), Image.AFFINE, (vw / W, 0, cx - vw / 2, 0, vh / H, cy - vh / 2), resample=Image.BICUBIC
-    )
+    z = max(1.0, z0 + (z1 - z0) * e)
+    vw, vh = sw / z, sh / z
+    cx = min(max((x0 + (x1 - x0) * e) * sw, vw / 2), sw - vw / 2)
+    cy = min(max((y0 + (y1 - y0) * e) * sh, vh / 2), sh - vh / 2)
+    return cx - vw / 2, cy - vh / 2, vw, vh
+
+
+def _frame(src, move, progress):
+    W, H = config.WIDTH, config.HEIGHT
+    left, top, vw, vh = crop_rect(src.width, src.height, move, progress)
+    return src.transform((W, H), Image.AFFINE, (vw / W, 0, left, 0, vh / H, top), resample=Image.BICUBIC)
 
 
 # ---------------- Tiến trình con cho ảnh tĩnh ----------------

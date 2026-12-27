@@ -20,8 +20,11 @@ RECOMMENDED = {
     "TRANSITION_SEC": ("0.25", "chuyển cảnh nhanh hơn"),
     "VISUAL_MODE": ("auto", "AI chọn video thật hay ảnh AI cho từng cảnh"),
     "SCRIPT_REVIEW": ("true", "bật cổng chấm điểm kịch bản"),
-    "AUTO_CLEAN": ("folder", "xoá thư mục sau khi đăng đủ"),
-    "TTS_ENGINE": ("vieneu", "viXTTS đã bị gỡ khỏi repo"),
+}
+# chỉ đổi khi đang mang đúng giá trị cũ không còn hợp lệ (không đụng lựa chọn hợp lệ của người dùng)
+REPLACE_IF = {
+    "TTS_ENGINE": ("vixtts", "vieneu", "viXTTS đã bị gỡ khỏi repo"),
+    "AUTO_CLEAN": ("true", "folder", "tên giá trị mới"),
 }
 ADD_IF_MISSING = {
     "SCRIPT_MIN_SCORE": "7", "SCRIPT_REJECT_SCORE": "5.5", "SHOT_SECONDS": "3.0", "KEYWORD_ENABLED": "true",
@@ -42,6 +45,9 @@ def upgrade(text):
             continue
         key, val = stripped.split("=", 1)
         key = key.strip()
+        prefix = ""
+        if key.startswith("export "):  # dòng kiểu "export KEY=..."
+            prefix, key = "export ", key[len("export "):].strip()
         seen.add(key)
         if key in REMOVE:
             changes.append(f"xoá  {key} (không còn dùng)")
@@ -49,7 +55,12 @@ def upgrade(text):
         if key in RECOMMENDED and val.strip() != RECOMMENDED[key][0]:
             new, why = RECOMMENDED[key]
             changes.append(f"đổi  {key}: {val.strip() or '(trống)'} -> {new}   ({why})")
-            out.append(f"{key}={new}")
+            out.append(f"{prefix}{key}={new}")
+            continue
+        if key in REPLACE_IF and val.strip().lower() == REPLACE_IF[key][0]:
+            _, new, why = REPLACE_IF[key]
+            changes.append(f"đổi  {key}: {val.strip()} -> {new}   ({why})")
+            out.append(f"{prefix}{key}={new}")
             continue
         out.append(line)
     missing = [(k, v) for k, v in ADD_IF_MISSING.items() if k not in seen]

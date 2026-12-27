@@ -50,14 +50,23 @@ def _karaoke(text, dur):
     """Chia thời gian dòng cho từng từ theo độ dài -> chữ sáng dần theo giọng đọc."""
     words = text.split()
     total_cs = max(1, int(dur * 100 * 0.92))  # sáng hết trước khi dòng tắt một chút
+    parts = [f"{{\\k{cs}}}{_esc(w)}" for w, cs in zip(words, karaoke_durations(words, total_cs))]
+    return " ".join(parts)
+
+
+def karaoke_durations(words, total_cs):
+    """Chia total_cs (centi-giây) cho các từ theo trọng số len(w)+2.
+    Dùng mốc tích luỹ b_i = round(total * W_i / W): d_i = b_i - b_(i-1) nên
+    mọi d_i >= 0 (b không giảm) và tổng d_i = b_n - b_0 = total (tổng thu gọn)."""
     weights = [len(w) + 2 for w in words]
     wsum = sum(weights)
-    parts, used = [], 0
-    for i, (w, wt) in enumerate(zip(words, weights)):
-        cs = total_cs - used if i == len(words) - 1 else max(1, round(total_cs * wt / wsum))
-        used += cs
-        parts.append(f"{{\\k{cs}}}{_esc(w)}")
-    return " ".join(parts)
+    out, acc, prev = [], 0, 0
+    for wt in weights:
+        acc += wt
+        bound = (2 * total_cs * acc + wsum) // (2 * wsum)  # round(total*acc/wsum) bằng số nguyên
+        out.append(bound - prev)
+        prev = bound
+    return out
 
 
 def build_ass(events, path, title=None, title_end=0.0, keywords=None):

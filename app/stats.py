@@ -59,13 +59,16 @@ def _probe(page, video_id):
     except RuntimeError as e:
         if "permission" in str(e).lower() or "(#200)" in str(e) or "(#10)" in str(e):
             raise
-        _usable = []
+        found = []
         for n in names:
             try:
                 _insights(page, video_id, [n])
-                _usable.append(n)
+                found.append(n)
             except RuntimeError:
                 continue
+        if not found:  # không chỉ số nào chạy: lỗi do chính reel này (đã xoá, lỗi tạm thời), để reel sau dò lại
+            raise
+        _usable = found
     return _usable
 
 

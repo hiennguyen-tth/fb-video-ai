@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from contextlib import contextmanager
 import zlib
 from datetime import datetime
 from pathlib import Path
@@ -135,7 +136,7 @@ def _json(r):
     if r.status_code != 200 or (isinstance(data, dict) and "error" in data):
         err = data.get("error", data) if isinstance(data, dict) else data
         msg = err.get("message", err) if isinstance(err, dict) else err
-        raise RuntimeError(f"Facebook báo lỗi: {msg}")
+        raise RuntimeError(f"{GRAPH_ERR}: {msg}")
     return data
 
 
@@ -177,6 +178,7 @@ def get_status(page, video_id):
     return _json(r).get("status", {})
 
 
+GRAPH_ERR = "Facebook báo lỗi"  # tiền tố của lỗi do Graph API trả về (khác lỗi HTTP/mạng)
 _no_extras = set()  # tham số tuỳ chọn Facebook đã từ chối trong lượt chạy này
 
 
@@ -200,7 +202,10 @@ def finish(page, video_id, description, mode, publish_ts=None, title=""):
         return _json(requests.post(url, data={**data, **extras}, timeout=60))
     except RuntimeError as e:
         # chỉ thử lại khi lỗi đúng là do tham số tuỳ chọn (không thử lại mù, tránh đăng trùng)
-        bad = [k for k in extras if k in str(e)]
+        # Chỉ thử lại khi Graph API trả lỗi đã phân tích được VÀ nêu đúng tên tham số tuỳ chọn.
+        # Lỗi kiểu "HTTP 504: <html>..." không được thử lại: yêu cầu đầu có thể đã được nhận.
+        msg = str(e)
+        bad = [k for k in extras if re.search(rf"\b{k}\b", msg)] if msg.startswith(GRAPH_ERR) else []
         if not bad:
             raise
         _no_extras.update(bad)
@@ -476,6 +481,66 @@ def _page_state(state, page):
     return state.setdefault(page["key"], {"last_slot": 0, "posts": []})
 
 
+@contextmanager
+def state_lock(timeout=60):
+    """Khoá liên tiến trình cho fb_state.json: đọc - kiểm tra - ghi lịch phải là một bước nguyên tử,
+    nếu không lệnh chính và tác vụ chạy nền có thể cùng nhận một mốc giờ."""
+    config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    path = config.OUTPUT_DIR / ".fb_state.lock"
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > 120:  # khoá bỏ lại do tiến trình chết
+                    path.unlink(missing_ok=True)
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.monotonic() > deadline:
+                raise QueueLater("fb_state.json đang bị tiến trình khác giữ quá lâu") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def reserve(page, mode, seed=0):
+    """Nguyên tử: kiểm tra giới hạn, chọn mốc giờ, GHI NGAY vào lịch. Trả về (giờ hẹn hoặc None, dấu thời gian).
+    Ghi trước khi tải lên để hai tiến trình không bao giờ nhận cùng một mốc."""
+    with state_lock():
+        state = _load_state()
+        ps = _page_state(state, page)
+        _check_daily_limit(ps, page)
+        publish_ts = None
+        if mode == "scheduled":
+            publish_ts = _next_slot(ps, page, seed)
+        elif mode == "published" and config.FB_SPREAD_PUBLISHED:
+            _check_publish_now(ps, page)
+        stamp = time.time()
+        ps["posts"] = [t for t in ps["posts"] if t > stamp - 86400] + [stamp]
+        if mode != "draft":
+            ps["slots"] = [t for t in ps.get("slots", []) if t > stamp - 3 * 86400] + [publish_ts or stamp]
+        if publish_ts:
+            ps["last_slot"] = publish_ts
+        _save_state(state)
+    return publish_ts, stamp
+
+
+def release(page, publish_ts, stamp):
+    """Trả lại mốc đã giữ khi chắc chắn Facebook CHƯA nhận bài (lỗi trước bước finish)."""
+    with state_lock():
+        state = _load_state()
+        ps = _page_state(state, page)
+        for key, val in (("posts", stamp), ("slots", publish_ts or stamp)):
+            if val in ps.get(key, []):
+                ps[key].remove(val)
+        _save_state(state)
+
+
 def _check_daily_limit(ps, page):
     """Giới hạn số lần TẢI LÊN qua API trong 24h (Meta cho tối đa 30)."""
     recent = [t for t in ps["posts"] if t > time.time() - 86400]
@@ -487,13 +552,22 @@ def _day_grid(page, day):
     """Các mốc giờ đăng trong 1 ngày, chia đều trong khung giờ của trang."""
     if page.get("post_times"):  # giờ đăng cố định do người dùng chọn
         grid = [datetime(day.year, day.month, day.day, h, m).timestamp() for h, m in page["post_times"]]
-        gaps = [b - a for a, b in zip(grid, grid[1:])]
-        return grid, (min(gaps) if gaps else 6 * 3600)
+        # khoảng cách nhỏ nhất giữa hai mốc liên tiếp, TÍNH CẢ vòng qua nửa đêm (mốc cuối hôm nay -> mốc đầu ngày mai)
+        gaps = [b - a for a, b in zip(grid, grid[1:])] + [86400 - (grid[-1] - grid[0])]
+        return grid, min(gaps)
     h0, h1 = page["post_hours"]
     n = max(1, page["posts_per_day"])
     step = (h1 - h0) * 3600 / n
     start = datetime(day.year, day.month, day.day, h0).timestamp()
     return [start + step * (i + 0.5) for i in range(n)], step
+
+
+def clamp_slot(t, earliest, day):
+    """Giữ slot trong đúng ngày `day` và không sớm hơn `earliest` (slot gốc đã thoả cả hai,
+    nên khoảng [max(earliest, đầu ngày), cuối ngày] không rỗng)."""
+    start = datetime(day.year, day.month, day.day).timestamp()
+    end = datetime(day.year, day.month, day.day, 23, 59, 59).timestamp()
+    return int(min(max(t, earliest, start), end))
 
 
 def _next_slot(ps, page, seed=0):
@@ -517,18 +591,25 @@ def _next_slot(ps, page, seed=0):
             if t < earliest or any(abs(t - x) < step * 0.5 for x in same_day):
                 continue
             jitter = rnd.uniform(-0.15, 0.15) * min(step, 3600)  # lệch vài phút, không đúng giờ tròn
-            return int(max(earliest, t + jitter))
+            return clamp_slot(t + jitter, earliest, day)
     raise QueueLater("lịch hẹn giờ đã kín 28 ngày tới")
+
+
+def open_publish_windows(grid, slots, now, window=45 * 60):
+    """Các mốc giờ đang mở: đã tới giờ, chưa trễ quá `window`, và chưa có bài nào đăng kể từ mốc đó."""
+    return [t for t in grid if 0 <= now - t <= window and not any(x >= t for x in slots)]
 
 
 def _check_publish_now(ps, page):
     """Chế độ đăng ngay: chỉ đăng trong khung giờ, đủ số bài/ngày và cách bài trước đủ xa; nếu không thì để hàng chờ."""
     now = datetime.now()
-    if page.get("post_times"):  # chỉ đăng quanh các giờ đã chọn (trễ tối đa 45 phút)
-        grid, _ = _day_grid(page, now.date())
-        if not any(0 <= time.time() - t <= 45 * 60 for t in grid):
+    if page.get("post_times"):  # chỉ đăng quanh các giờ đã chọn (trễ tối đa 45 phút), mỗi mốc 1 bài
+        from datetime import timedelta
+
+        grid = _day_grid(page, now.date() - timedelta(days=1))[0] + _day_grid(page, now.date())[0]
+        if not open_publish_windows(grid, ps.get("slots", []), time.time()):
             nxt = ", ".join(f"{h:02d}:{m:02d}" for h, m in page["post_times"])
-            raise QueueLater(f"chưa tới giờ đăng ({nxt})")
+            raise QueueLater(f"chưa tới giờ đăng ({nxt}) hoặc mốc giờ này đã có bài")
     else:
         h0, h1 = page["post_hours"]
         if not (h0 <= now.hour < h1):
@@ -626,25 +707,27 @@ def post_to_page(workdir, page, mode=None, force=False):
         return rec_old
 
     video = find_video(workdir)
-    state = _load_state()
-    ps = _page_state(state, page)
-    _check_daily_limit(ps, page)
-    if mode == "scheduled":
-        publish_ts = _next_slot(ps, page, seed=zlib.crc32(workdir.name.encode()))
-    else:
-        publish_ts = None
-        if mode == "published" and config.FB_SPREAD_PUBLISHED:
-            _check_publish_now(ps, page)
+    publish_ts, stamp = reserve(page, mode, seed=zlib.crc32(workdir.name.encode()))
     when = f" lúc {datetime.fromtimestamp(publish_ts):%H:%M %d/%m}" if publish_ts else ""
     log(f"  [{page['key']}] đăng {mode}{when} lên '{page['name']}'")
 
-    video_id, upload_url = start_session(page)
-    # ghi ngay khi có video_id: lỗi giữa chừng vẫn biết để không đăng trùng
-    records[page["key"]] = {"video_id": video_id, "mode": mode, "status": "uploading", "time": time.time()}
-    write_json(workdir / "facebook.json", records)
-    upload_bytes(page, upload_url, video)
+    try:
+        video_id, upload_url = start_session(page)
+        # ghi ngay khi có video_id: lỗi giữa chừng vẫn biết để không đăng trùng
+        records[page["key"]] = {"video_id": video_id, "mode": mode, "status": "uploading", "time": time.time()}
+        write_json(workdir / "facebook.json", records)
+        upload_bytes(page, upload_url, video)
+    except BaseException:
+        release(page, publish_ts, stamp)  # chưa gửi lệnh đăng: trả lại mốc giờ
+        raise
+    # Từ đây KHÔNG trả lại mốc giờ nữa: nếu finish lỗi mạng, Facebook vẫn có thể đã nhận bài.
     finish(page, video_id, build_description(workdir, page), mode, publish_ts, reel_title(workdir))
-    wait_processing(page, video_id)
+    records[page["key"]].update(status="finished", scheduled_for=publish_ts)
+    write_json(workdir / "facebook.json", records)
+    try:
+        wait_processing(page, video_id)
+    except requests.RequestException as e:  # mất mạng lúc chờ: bài đã được nhận, không coi là lỗi
+        log(f"    [{page['key']}] không kiểm tra được trạng thái xử lý ({str(e)[:80]}); bài đã gửi xong")
     upload_cover(page, video_id, workdir / "cover.jpg")
 
     rec = {
@@ -673,14 +756,6 @@ def post_to_page(workdir, page, mode=None, force=False):
     if (workdir / "script.json").exists():
         title = read_json(workdir / "script.json").get("title", "")
     ledger_update(workdir.name, page["key"], rec, title)
-    state = _load_state()  # đọc lại phòng khi trang khác vừa ghi
-    ps = _page_state(state, page)
-    ps["posts"] = [t for t in ps["posts"] if t > time.time() - 86400] + [time.time()]
-    if publish_ts:
-        ps["last_slot"] = publish_ts
-    if mode != "draft":
-        ps["slots"] = [t for t in ps.get("slots", []) if t > time.time() - 3 * 86400] + [publish_ts or time.time()]
-    _save_state(state)
     log(f"  [{page['key']}] XONG: {rec['url']}")
     return rec
 
@@ -762,7 +837,8 @@ def process_queue():
             log(f"  {d.name}: {e}")
             continue
         done = _load_records(d)
-        todo = [p for p in pages if done.get(p["key"], {}).get("status") != "done"]
+        # trang đã có bản ghi dở dang ("uploading"/"finished") cần người xem lại, không tự thử để tránh đăng trùng
+        todo = [p for p in pages if p["key"] not in done]
         if not todo:
             auto_clean(d, [p["key"] for p in pages])
             continue

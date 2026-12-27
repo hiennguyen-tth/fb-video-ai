@@ -81,7 +81,9 @@ def learned_block(page_key):
 def pick(candidates, done, count, min_score=7):
     """Lọc: đủ điểm, hợp định dạng, không trùng chủ đề cũ, không trùng nhau. Xếp theo điểm."""
     scored = []
-    for c in candidates:
+    for c in candidates or []:
+        if not isinstance(c, dict):  # LLM trả sai dạng (chuỗi trần, null): bỏ qua thay vì crash
+            continue
         t = re.sub(r"\s+", " ", str(c.get("topic", ""))).strip().strip('"')
         try:
             cur, fit = float(c.get("to_mo", 0)), float(c.get("hop_dinh_dang", 0))
@@ -107,8 +109,10 @@ def suggest(profile, count, done, page_key=""):
 
     msgs = build_topics_messages(profile, count * 2 + 4, done, learned_block(page_key))
     data, provider = llm.ask_json(msgs, 0.9)
-    log(f"Gợi ý chủ đề bằng {provider}: {len(data.get('topics', []))} ứng viên")
-    return pick(data.get("topics", []), done, count)
+    cands = data.get("topics") if isinstance(data, dict) else None
+    cands = cands if isinstance(cands, list) else []
+    log(f"Gợi ý chủ đề bằng {provider}: {len(cands)} ứng viên")
+    return pick(cands, done, count)
 
 
 def main():

@@ -150,3 +150,125 @@ def test_default_grid_spreads_three_posts_across_the_day():
     grid, step = fb._day_grid(p, datetime(2027, 1, 5).date())
     assert [datetime.fromtimestamp(t).strftime("%H:%M") for t in grid] == ["09:30", "14:30", "19:30"]
     assert step == 5 * 3600
+
+
+def test_finish_never_retries_on_gateway_error_even_if_html_mentions_title(monkeypatch):
+    calls = []
+    monkeypatch.setattr(fb, "_no_extras", set())
+
+    class Html:
+        status_code, text = 504, "<!DOCTYPE html><html><head><title>Error</title></head></html>"
+
+        def json(self):
+            raise ValueError("not json")
+
+    monkeypatch.setattr(fb.requests, "post", lambda url, data=None, **k: (calls.append(1), Html())[1])
+    with pytest.raises(RuntimeError, match="HTTP 504"):
+        fb.finish(page(), "9", "d", "published", title="T")
+    assert len(calls) == 1 and fb._no_extras == set()  # không gửi lần hai: Facebook có thể đã nhận bài
+
+
+def test_finish_does_not_treat_entitlement_as_title(monkeypatch):
+    calls = []
+    monkeypatch.setattr(fb, "_no_extras", set())
+    monkeypatch.setattr(fb.requests, "post", lambda url, data=None, **k: (
+        calls.append(1), Resp({"error": {"message": "(#200) Missing entitlement for subtitles"}}, 400))[1])
+    with pytest.raises(RuntimeError):
+        fb.finish(page(), "9", "d", "published", title="T")
+    assert len(calls) == 1
+
+
+def test_slot_one_minute_before_midnight_stays_on_its_day(monkeypatch):
+    for times in ([(23, 55)], [(0, 5)], [(0, 0), (23, 59)]):
+        p = page(post_times=times, posts_per_day=len(times))
+        monkeypatch.setattr(fb.time, "time", lambda: datetime(2027, 3, 1, 12).timestamp())
+        ps = {"slots": []}
+        for i in range(20):
+            ps["slots"].append(fb._next_slot(ps, p, seed=i + 1))
+        days = [datetime.fromtimestamp(t).date() for t in ps["slots"]]
+        assert max(days.count(d) for d in set(days)) <= len(times)
+        assert len(set(ps["slots"])) == 20
+
+
+def test_concurrent_reservations_never_share_a_slot(monkeypatch, tmp_path):
+    import threading
+
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+    p = page(post_times=[(11, 45), (19, 30), (21, 15)], posts_per_day=3)
+    got, errors = [], []
+
+    def worker(seed):
+        try:
+            for i in range(6):
+                got.append(fb.reserve(p, "scheduled", seed * 100 + i)[0])
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(s,)) for s in range(1, 5)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors and len(got) == 24 == len(set(got))            # 4 luồng x 6 lần: 24 mốc khác nhau
+    days = [datetime.fromtimestamp(t).date() for t in got]
+    assert max(days.count(d) for d in set(days)) <= 3
+    assert sorted(fb._load_state()["p"]["slots"]) == sorted(got)     # không mất bản ghi nào do ghi đè
+    assert not (tmp_path / ".fb_state.lock").exists()
+
+
+def test_failed_upload_releases_slot_but_failed_finish_keeps_it(monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    monkeypatch.setattr(config, "OUTPUT_DIR", out)
+    monkeypatch.setattr(config, "PAGES_FILE", tmp_path / "none.json")
+    monkeypatch.setattr(fb, "_no_extras", set())
+    for name, fail_at, expect_slots in (("a", "upload", 0), ("b", "finish", 1)):
+        wd = out / name
+        wd.mkdir(parents=True)
+        (wd / "clip.mp4").write_bytes(b"x")
+
+        def post(url, data=None, files=None, headers=None, **k):
+            if "rupload" in url:
+                if fail_at == "upload":
+                    raise fb.requests.ConnectionError("mất mạng")
+                return Resp({"success": True})
+            if data.get("upload_phase") == "start":
+                return Resp({"video_id": "5", "upload_url": "https://rupload.facebook.com/x"})
+            raise fb.requests.Timeout("timeout khi gửi lệnh đăng")
+
+        monkeypatch.setattr(fb.requests, "post", post)
+        p = page(key=name)
+        with pytest.raises(fb.requests.RequestException):
+            fb.post_to_page(wd, p)
+        st_ = fb._load_state()[name]
+        assert len(st_["slots"]) == expect_slots == len(st_["posts"])
+        # dù lỗi ở đâu, lần chạy sau không tự tải lên lần hai
+        monkeypatch.setattr(fb.requests, "post", lambda *a, **k: pytest.fail("không được gọi Facebook lần nữa"))
+        assert fb.post_to_page(wd, p)["status"] == "uploading"
+
+
+def test_folder_queued_for_second_page_is_not_fully_posted(monkeypatch, tmp_path):
+    from app import clean
+
+    monkeypatch.setattr(config, "PAGES_FILE", tmp_path / "none.json")
+    wd = tmp_path / "v"
+    wd.mkdir()
+    (wd / "facebook.json").write_text('{"a": {"status": "done", "video_id": "1"}}', encoding="utf-8")
+    assert clean.is_fully_posted(wd)                       # không có targets.json: chỉ xét trang đã ghi nhận
+    (wd / "targets.json").write_text('{"pages": "a,b"}', encoding="utf-8")
+    assert not clean.is_fully_posted(wd)                   # còn trang b chưa đăng -> không được xoá
+    assert clean.is_fully_posted(wd, ["a"])
+
+
+def test_stats_probe_retries_on_next_reel_when_first_reel_is_broken(monkeypatch):
+    monkeypatch.setattr(stats, "_usable", None)
+
+    def get(url, params=None, timeout=0):
+        if "/1/" in url:
+            return Resp({"error": {"message": "(#100) Object does not exist"}}, 400)
+        if url.endswith("/video_insights"):
+            return Resp({"data": [{"name": n, "values": [{"value": 7}]} for n in params["metric"].split(",")]})
+        return Resp({"length": 30})
+
+    monkeypatch.setattr(stats.requests, "get", get)
+    with pytest.raises(RuntimeError):
+        stats.fetch_reel(page(), "1")
+    assert stats._usable is None                           # reel hỏng không làm "mù" cả lượt chạy
+    assert stats.fetch_reel(page(), "2")["plays"] == 7

@@ -28,12 +28,28 @@ def _records(workdir):
     return {"default": rec} if "video_id" in rec else rec
 
 
+def target_keys(workdir):
+    """Các trang video này PHẢI đăng lên (theo targets.json). Thiếu file hoặc không đọc được cấu hình thì trả []."""
+    p = Path(workdir) / "targets.json"
+    if not p.exists():
+        return []
+    sel = str(read_json(p).get("pages") or "all")
+    if sel != "all":
+        return [k.strip() for k in sel.split(",") if k.strip()]
+    try:
+        from app.facebook import load_pages
+
+        return [k for k, pg in load_pages().items() if pg.get("enabled", True)]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def is_fully_posted(workdir, page_keys=None):
     """True khi mọi trang (hoặc các trang chỉ định) đều đã đăng xong video này."""
     recs = _records(workdir)
     if not recs:
         return False
-    keys = page_keys or list(recs)
+    keys = page_keys or target_keys(workdir) or list(recs)
     return all(recs.get(k, {}).get("status") == "done" for k in keys)
 
 

@@ -48,3 +48,4 @@ video_noaudio.mp4
 .vscode/
 .idea/
 *.swp
+.hypothesis/

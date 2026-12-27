@@ -48,8 +48,10 @@ python -m app.main "Vì sao bầu trời có màu xanh" --review   # dừng lạ
 python -m app.main --resume output/<thư-mục>                # làm tiếp / dựng lại
 python -m app.post --auto                                   # đăng tiếp hàng chờ (chạy nền: scripts/autocomment.sh install)
 python -m app.clean                                         # dọn ổ đĩa
-python -m pytest tests -q                                   # chạy bộ kiểm thử
+python -m pytest tests -q                                   # chạy bộ kiểm thử (pip install -r requirements-dev.txt)
 ```
+
+Các bất biến của phần logic (lịch đăng, khớp hình-tiếng, phụ đề, chống đăng trùng...) được phát biểu và chứng minh trong [CHUNG-MINH.md](CHUNG-MINH.md).
 
 ## Cấu hình trang (`pages.json`)
 

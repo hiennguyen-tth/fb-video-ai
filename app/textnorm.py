@@ -43,8 +43,13 @@ def _read_three(n, full):
     return " ".join(out)
 
 
+MAX_DIGITS = 3 * len(GROUPS)  # read_int đọc được tới 10^18 - 1
+
+
 def read_int(n):
     n = int(n)
+    if abs(n) >= 10 ** MAX_DIGITS:
+        return " ".join(DIGITS[int(c)] for c in str(abs(n)))
     if n == 0:
         return "không"
     if n < 0:
@@ -75,6 +80,8 @@ def _num_repl(m):
         a, b = re.split(r"[,.]", s)
         dec = " ".join(DIGITS[int(c)] for c in b) if b.startswith("0") else read_int(b)
         return f"{read_int(a)} phẩy {dec}"
+    if len(s) > MAX_DIGITS or (len(s) > 1 and s.startswith("0")):  # số điện thoại, mã số, số quá lớn
+        return " ".join(DIGITS[int(c)] for c in s)
     return read_int(s)
 
 

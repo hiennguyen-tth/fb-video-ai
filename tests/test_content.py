@@ -114,3 +114,9 @@ def test_upgrade_env_updates_stale_values_but_never_touches_secrets():
     assert "FB_POSTS_PER_DAY=5" in new  # lựa chọn riêng của người dùng: chỉ khuyến nghị qua app.audit, không tự đổi
     assert "SHOT_SECONDS=3.0" in new and changes
     assert mod.upgrade(new)[1] == []  # chạy lần hai không đổi gì thêm
+
+
+def test_topic_picker_survives_malformed_llm_output():
+    assert topics.pick(["chuỗi trần", None, 5, {"topic": "Vì sao mèo luôn rơi bằng bốn chân?", "to_mo": "9", "hop_dinh_dang": 9}], [], 3) \
+        == ["Vì sao mèo luôn rơi bằng bốn chân?"]
+    assert topics.pick(None, [], 3) == []

@@ -9,7 +9,6 @@ Ví dụ:
   python -m app.main "Chủ đề" --post khoahoc,nauan                # chỉ đăng lên các trang này
 """
 import argparse
-import math
 import shutil
 import sys
 import time
@@ -144,15 +143,24 @@ def step_audio(workdir, script, tts):
     return results
 
 
+def scene_frames(n_samples, sr, fps):
+    """Số frame hình và số mẫu âm thanh của 1 cảnh, tính bằng số nguyên (không sai số dấu phẩy động).
+    frames = ceil(n*fps/sr) nên frames/fps >= n/sr: không cắt mất âm thanh.
+    n_pad = round(frames*sr/fps) nên |n_pad/sr - frames/fps| <= 1/(2*sr): lệch tối đa nửa mẫu mỗi cảnh."""
+    frames = max(1, -(-n_samples * fps // sr))
+    n_pad = max(n_samples, (2 * frames * sr + fps) // (2 * fps))
+    return frames, n_pad
+
+
 def step_timeline(workdir, audio_results, script):
     """Làm tròn độ dài mỗi cảnh theo số frame để hình và tiếng khớp tuyệt đối."""
     fps = config.FPS
     sr = audio_results[0][1]
     narration, events, keywords, frames_list, offset = [], [], [], [], 0.0
     for i, (data, _, meta) in enumerate(audio_results):
-        frames = math.ceil(len(data) / sr * fps)
+        frames, n_pad = scene_frames(len(data), sr, fps)
         exact = frames / fps
-        padded = np.zeros(int(round(exact * sr)), np.float32)
+        padded = np.zeros(n_pad, np.float32)
         padded[: min(len(data), len(padded))] = data[: len(padded)]
         narration.append(padded)
         for m in meta:
