@@ -1,0 +1,27 @@
+{
+  "_ghi_chu": "Copy thành pages.json (hoặc để scripts/fb_token.py tự tạo). Key (khoahoc, nauan) là tên ngắn bạn tự đặt. first_comment: bình luận đầu tiên do Trang tự đăng (đặt link ở đây để link bấm được và không bị giảm tiếp cận). Muốn link riêng cho 1 video: tạo file comment.txt trong thư mục video đó. posts_per_day/post_hours: số bài mỗi ngày và khung giờ đăng của từng trang.",
+  "khoahoc": {
+    "name": "Khoa Học Vui",
+    "id": "1234567890",
+    "token": "EAAB...",
+    "enabled": true,
+    "mode": "scheduled",
+    "interval_min": 90,
+    "daily_limit": 25,
+    "caption_suffix": "Theo dõi Khoa Học Vui để biết thêm điều thú vị mỗi ngày!",
+    "first_comment": "📖 Đọc bài đầy đủ tại đây: https://example.com/bai-viet",
+    "posts_per_day": 6,
+    "post_hours": "7-22"
+  },
+  "nauan": {
+    "name": "Bếp Nhà Mình",
+    "id": "9876543210",
+    "token": "EAAB...",
+    "enabled": true,
+    "mode": "published",
+    "caption_suffix": "",
+    "first_comment": "",
+    "posts_per_day": 6,
+    "post_hours": "7-22"
+  }
+}

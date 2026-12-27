@@ -1,0 +1,11 @@
+# Giọng đọc viXTTS - cần Python 3.11 (thư viện TTS không hỗ trợ 3.12+)
+# Các phiên bản được ghim để tránh lỗi đã biết của XTTS:
+#  - torch >= 2.6 đổi mặc định torch.load(weights_only=True) -> lỗi nạp checkpoint
+#  - transformers mới bỏ GenerationMixin khỏi GPT2PreTrainedModel -> lỗi .generate()
+torch==2.5.1
+torchaudio==2.5.1
+transformers==4.40.2
+numpy==1.26.4
+huggingface_hub>=0.23
+# bản TTS đã thêm tiếng Việt của nhóm viXTTS (bản gốc coqui không đọc được model này)
+TTS @ git+https://github.com/thinhlpg/TTS.git@ff217b3f27b294de194cc59c5119d1e08b06413c

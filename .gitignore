@@ -1,0 +1,64 @@
+.env
+.venv/
+__pycache__/
+models/*
+!models/.gitkeep
+output/*
+!output/.gitkeep
+assets/music/*
+!assets/music/README.md
+assets/voices/*.wav
+pages.json
+
+
+# ===== Bí mật: KHÔNG BAO GIỜ đưa lên git =====
+.env
+.env.*
+!.env.example
+pages.json
+page.json
+*.pem
+*.key
+
+# ===== Môi trường Python =====
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ===== Model AI (nặng ~2GB, tải lại bằng scripts/download_models.py) =====
+models/*
+!models/.gitkeep
+
+# ===== Kết quả: video, ảnh, âm thanh, lịch sử đăng, log =====
+output/*
+!output/.gitkeep
+
+# ===== Nhạc nền, giọng mẫu, font riêng =====
+assets/music/*
+!assets/music/README.md
+assets/voices/*.wav
+assets/voices/*.mp3
+assets/voices/*.m4a
+assets/fonts/*.ttf
+assets/fonts/*.otf
+
+# ===== File tạm khi dựng video =====
+*.raw.mp4
+video_noaudio.mp4
+.posting.lock
+*.log
+*.tmp
+
+# ===== macOS / editor =====
+.DS_Store
+.AppleDouble
+._*
+.vscode/
+.idea/
+*.swp
