@@ -100,7 +100,7 @@ def _ollama(b64, narration, topic, desc):
             "model": config.OLLAMA_VISION_MODEL,
             "messages": [{"role": "user", "content": PROMPT_EN.format(desc=desc[:300]), "images": [b64]}],
             "stream": False,
-            "keep_alive": 0,  # nhả RAM ngay cho viXTTS
+            "keep_alive": 0,  # nhả RAM ngay cho giọng đọc
             "options": {"temperature": 0},
         },
         timeout=180,

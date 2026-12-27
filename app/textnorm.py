@@ -102,8 +102,8 @@ def normalize(text):
 
 
 def split_chunks(text, max_chars=180, min_words=10):
-    """Tách câu cho viXTTS: câu quá dài thì cắt theo dấu phẩy,
-    câu quá ngắn (<10 từ, viXTTS hay đọc lỗi) thì gộp với câu kế bên."""
+    """Tách câu cho giọng đọc AI: câu quá dài thì cắt theo dấu phẩy,
+    câu quá ngắn (<10 từ, AI hay đọc vấp/thừa tiếng) thì gộp với câu kế bên."""
     sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
     pieces = []
     for s in sents:

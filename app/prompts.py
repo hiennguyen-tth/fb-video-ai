@@ -65,7 +65,7 @@ Chỉ trả về JSON kịch bản ĐÃ SỬA, đúng định dạng như trên,
 
 
 def build_messages(topic, scenes, seconds):
-    words = max(18, int(seconds * 2.6 / scenes))  # ~2.6 từ/giây với giọng viXTTS
+    words = max(18, int(seconds * 2.6 / scenes))  # ~2.6 từ/giây với giọng đọc AI
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {

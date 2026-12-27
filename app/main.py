@@ -234,7 +234,7 @@ def main():
     ap.add_argument("--resume", help="thư mục output cũ để chạy tiếp/dựng lại")
     ap.add_argument("--scenes", type=int, default=config.DEFAULT_SCENES)
     ap.add_argument("--seconds", type=int, default=config.DEFAULT_SECONDS)
-    ap.add_argument("--tts", choices=["vixtts", "macsay", "silent"], help="ghi đè TTS_ENGINE")
+    ap.add_argument("--tts", choices=["vieneu", "macsay", "silent"], help="ghi đè TTS_ENGINE")
     ap.add_argument("--review", action="store_true", help="dừng lại cho bạn sửa kịch bản trước khi làm tiếp")
     ap.add_argument("--keep-temp", action="store_true", help="giữ file cảnh trung gian")
     ap.add_argument(

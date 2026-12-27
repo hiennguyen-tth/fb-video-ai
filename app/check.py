@@ -35,13 +35,12 @@ def main():
             except Exception as e:  # noqa: BLE001
                 ok(name, False, str(e)[:120])
     print("Giọng:")
-    if config.TTS_ENGINE == "vixtts":
+    if config.TTS_ENGINE == "vieneu":
         try:
-            import TTS  # noqa: F401
-            ok("thư viện TTS", True)
+            import vieneu  # noqa: F401
+            ok("VieNeu-TTS", True, f"({config.TTS_MODEL}, model tự tải lần đầu chạy)")
         except ImportError:
-            ok("thư viện TTS", False, "pip install -r requirements-tts.txt")
-        ok("model viXTTS", (config.VIXTTS_MODEL_DIR / "model.pth").exists(), str(config.VIXTTS_MODEL_DIR))
+            ok("VieNeu-TTS", False, "pip install -r requirements-tts.txt")
     else:
         ok(config.TTS_ENGINE, True)
 

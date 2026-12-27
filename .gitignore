@@ -1,16 +1,3 @@
-.env
-.venv/
-__pycache__/
-models/*
-!models/.gitkeep
-output/*
-!output/.gitkeep
-assets/music/*
-!assets/music/README.md
-assets/voices/*.wav
-pages.json
-
-
 # ===== Bí mật: KHÔNG BAO GIỜ đưa lên git =====
 .env
 .env.*
@@ -31,9 +18,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# ===== Model AI (nặng ~2GB, tải lại bằng scripts/download_models.py) =====
-models/*
-!models/.gitkeep
+# ===== Model cũ còn trên máy (VieNeu-TTS tự lưu model trong cache, không cần thư mục này) =====
+models/
 
 # ===== Kết quả: video, ảnh, âm thanh, lịch sử đăng, log =====
 output/*

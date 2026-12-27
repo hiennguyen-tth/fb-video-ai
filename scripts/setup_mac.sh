@@ -20,10 +20,8 @@ echo "==> Cài thư viện lõi"
 pip install -r requirements.txt
 
 if [ "${SKIP_TTS:-0}" != "1" ]; then
-  echo "==> Cài viXTTS (torch + TTS, mất vài phút)"
+  echo "==> Cài giọng đọc VieNeu-TTS (không cần torch, model tự tải ở lần chạy đầu)"
   pip install -r requirements-tts.txt
-  echo "==> Tải model viXTTS"
-  python scripts/download_models.py
 fi
 
 [ -f .env ] || cp .env.example .env
@@ -38,5 +36,6 @@ Xong! Tiếp theo:
   1. Mở file .env, điền GEMINI_API_KEY và CF_ACCOUNT_ID / CF_API_TOKEN
   2. source .venv/bin/activate
   3. Test nhanh không cần model:  python -m app.main "Vì sao bầu trời màu xanh" --tts macsay
-  4. Chạy thật với viXTTS:          python -m app.main "Vì sao bầu trời màu xanh"
+  4. Nghe thử và chọn giọng:        python scripts/voice_test.py
+  5. Chạy thật với VieNeu-TTS:      python -m app.main "Vì sao bầu trời màu xanh"
 MSG

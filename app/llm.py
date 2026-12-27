@@ -22,7 +22,7 @@ def _openai_compatible(base_url, api_key, model, messages, temperature):
 
 
 def _ollama(messages, temperature):
-    # API gốc của Ollama: keep_alive=0 để nhả RAM ngay cho viXTTS dùng
+    # API gốc của Ollama: keep_alive=0 để nhả RAM ngay cho giọng đọc dùng
     r = requests.post(
         f"{config.OLLAMA_URL}/api/chat",
         json={

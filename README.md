@@ -5,20 +5,21 @@ Nhập một chủ đề → ra video dọc 9:16 (Facebook Reels) có giọng đ
 ```
 chủ đề ─► LLM viết kịch bản (Gemini / Groq / Ollama)
         ─► ảnh từng cảnh (Cloudflare FLUX / Pollinations)
-        ─► giọng đọc viXTTS (chạy local trên Mac)
+        ─► giọng đọc VieNeu-TTS (chạy local trên Mac, CPU)
         ─► FFmpeg: zoom Ken Burns + phụ đề + nhạc nền ─► video.mp4 + caption.txt
 ```
 
 ## Cài đặt (Mac M1/M2/M3)
 
 ```bash
-bash scripts/setup_mac.sh        # cài ffmpeg, Python 3.11, thư viện, tải model viXTTS (~1.9GB)
+bash scripts/setup_mac.sh        # cài ffmpeg, Python 3.11, thư viện, VieNeu-TTS
 source .venv/bin/activate
 nano .env                        # điền key (xem bên dưới)
 python -m app.check              # kiểm tra key và provider
+python scripts/voice_test.py     # nghe thử các giọng, chọn rồi đặt VOICE=... trong .env
 ```
 
-Chỉ muốn thử phần dựng video trước, chưa cài viXTTS: `SKIP_TTS=1 bash scripts/setup_mac.sh`, rồi chạy với `--tts macsay`.
+Chỉ muốn thử phần dựng video trước, chưa cài giọng đọc: `SKIP_TTS=1 bash scripts/setup_mac.sh`, rồi chạy với `--tts macsay`.
 
 ### Lấy key miễn phí
 
@@ -59,8 +60,9 @@ Kết quả nằm trong `output/<ngày>_<chủ-đề>/`:
 
 ## Hiệu năng trên M1 8GB
 
-- LLM và ảnh chạy qua API nên không tốn RAM máy, để dành RAM cho viXTTS (~3GB khi chạy).
-- viXTTS chạy CPU: thời gian tạo giọng thường lâu hơn thời lượng audio vài lần. Hãy đo một video đầu để biết con số thực tế trên máy bạn.
+- LLM và ảnh chạy qua API nên không tốn RAM máy, để dành RAM cho giọng đọc.
+- VieNeu-TTS chạy CPU qua ONNX, không cần torch hay GPU. Lần chạy đầu tự tải model về cache Hugging Face.
+- Máy chậm thì thử `TTS_PRECISION=int8` (nhanh hơn, nghe lại xem có méo không) hoặc `TTS_MODEL=v3nano` (nhẹ nhất, chất lượng thấp hơn).
 - Dựng video dùng `h264_videotoolbox` (encoder phần cứng của Mac) nên nhanh và ít nóng máy.
 - Chạy loạt 10-20 video: nên để chạy qua đêm bằng `--file topics.txt`.
 
@@ -71,8 +73,8 @@ app/main.py        pipeline + CLI, có resume theo từng bước
 app/llm.py         Gemini / Groq / Ollama, tự chuyển provider khi lỗi
 app/prompts.py     prompt viết kịch bản (sửa ở đây để đổi giọng văn)
 app/images.py      Cloudflare / Pollinations / ảnh dự phòng, chuẩn hoá khung 9:16
-app/tts.py         viXTTS, macOS say, silent
-app/textnorm.py    số -> chữ, viết tắt, tách câu cho viXTTS
+app/tts.py         VieNeu-TTS, macOS say, silent
+app/textnorm.py    số -> chữ, viết tắt, tách câu cho giọng đọc
 app/subtitles.py   phụ đề .ass khớp theo thời gian thật của từng câu
 app/video.py       lệnh FFmpeg
 app/check.py       kiểm tra key và provider
@@ -80,16 +82,16 @@ app/check.py       kiểm tra key và provider
 
 ## Xử lý lỗi thường gặp
 
-- **`TTS` cài lỗi / không import được**: phải dùng Python 3.11 (`python --version` trong .venv). Thư viện TTS không hỗ trợ 3.12+.
-- **Lỗi khi nạp checkpoint (`weights_only`, `GenerationMixin`)**: torch hoặc transformers bị nâng cấp. Chạy lại `pip install -r requirements-tts.txt`.
-- **Giọng có tiếng lạ cuối câu**: viXTTS yếu với câu dưới 10 từ. Prompt đã yêu cầu câu dài, code cũng gộp câu ngắn; nếu vẫn bị, sửa `script.json` cho câu dài hơn rồi xoá file `audio/scene_XX.*` và `--resume`.
+- **`vieneu` không import được**: chạy lại `pip install -r requirements-tts.txt` trong .venv (cần Python 3.10 trở lên).
+- **Báo không có giọng**: tên trong `VOICE` phải đúng như danh sách in ra khi chạy `python scripts/voice_test.py`.
+- **Giọng đọc vấp / thừa tiếng ở câu ngắn**: sửa `script.json` cho câu dài hơn rồi xoá file `audio/scene_XX.*` và `--resume`; hoặc hạ `VOICE_TEMPERATURE` xuống 0.6.
 - **Chữ phụ đề lỗi dấu**: đổi `SUB_FONT` sang font có tiếng Việt, hoặc bỏ file .ttf vào `assets/fonts/` rồi đặt `SUB_FONT` đúng tên font.
 - **Cloudflare báo hết quota**: tự chuyển sang Pollinations; quota reset lúc 7h sáng giờ Việt Nam (00:00 UTC).
-- **Máy chậm/swap**: tắt bớt trình duyệt khi chạy viXTTS; không dùng Ollama cùng lúc.
+- **Máy chậm/swap**: tắt bớt trình duyệt khi tạo giọng; không dùng Ollama cùng lúc.
 
 ## Lưu ý pháp lý khi đăng Facebook
 
-- **viXTTS chỉ cho phép dùng phi thương mại** (Coqui Public Model License). Nếu trang bật kiếm tiền hoặc dùng cho kinh doanh, hãy đổi sang dịch vụ giọng đọc có giấy phép thương mại.
+- VieNeu-TTS dùng giấy phép Apache 2.0. Âm thanh tạo ra có thể được VieNeu gắn watermark để nhận diện là giọng AI.
 - Ảnh từ dịch vụ free: kiểm tra điều khoản sử dụng của từng nhà cung cấp nếu dùng cho mục đích thương mại.
 - Gắn nhãn nội dung AI khi đăng nếu Facebook yêu cầu; đọc lại kịch bản trước khi đăng (`--review`) vì AI có thể viết sai sự thật.
 - Chỉ dùng nhạc royalty-free và chỉ clone giọng của chính bạn hoặc người đã đồng ý.

@@ -62,12 +62,14 @@ IMAGE_STYLE = env(
 )
 
 # ---------- Giọng đọc ----------
-TTS_ENGINE = env("TTS_ENGINE", "vixtts")  # vixtts | macsay | silent
-VIXTTS_MODEL_DIR = env_path("VIXTTS_MODEL_DIR", "models/viXTTS")
-VOICE_REF = env("VOICE_REF")  # file wav 6-15s giọng mẫu; trống = dùng mẫu kèm model
-TTS_DEVICE = env("TTS_DEVICE", "cpu")  # cpu (ổn định nhất trên M1) | mps (thử nghiệm)
+TTS_ENGINE = env("TTS_ENGINE", "vieneu")  # vieneu | macsay | silent
+TTS_MODEL = env("TTS_MODEL", "v3turbo")  # v3turbo (hay, 48kHz) | v3nano (nhẹ, cho máy yếu)
+TTS_PRECISION = env("TTS_PRECISION", "fp32")  # fp32 (chuẩn) | int8 (nhanh hơn, có thể méo tiếng trên một số CPU)
+TTS_THREADS = env_int("TTS_THREADS", 0)  # 0 = tự chọn
+VOICE = env("VOICE", "")  # tên giọng có sẵn, ví dụ "Hải Đăng", "Mai Anh"; trống = giọng mặc định
+VOICE_REF = env("VOICE_REF")  # file wav 3-8 giây để nhân bản giọng (ưu tiên hơn VOICE)
 MACSAY_VOICE = env("MACSAY_VOICE", "Linh")
-VOICE_TEMPERATURE = env_float("VOICE_TEMPERATURE", 0.6)  # 0.3 đều đều, ổn định | 0.6-0.75 có cảm xúc hơn
+VOICE_TEMPERATURE = env_float("VOICE_TEMPERATURE", 0.8)  # thấp = đều, ổn định | cao = biểu cảm hơn
 VOICE_SPEED = env_float("VOICE_SPEED", 1.05)  # 1.0 bình thường, 1.05-1.15 nhanh hơn kiểu Reels
 NORMALIZER = env("NORMALIZER", "builtin")  # builtin | vinorm (vinorm thường không chạy trên macOS)
 

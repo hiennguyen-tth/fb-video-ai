@@ -1,20 +1,24 @@
-"""Nghe thử mọi giọng mẫu viXTTS với cùng 1 câu, để chọn giọng ưng ý.
+"""Nghe thử mọi giọng có sẵn của VieNeu-TTS (và file mẫu trong assets/voices) với cùng 1 câu.
 
   python scripts/voice_test.py
   python scripts/voice_test.py "Câu bạn muốn nghe thử, nên dài trên mười từ cho tự nhiên."
 
 Kết quả: output/voice_test/<tên-giọng>.wav  (mở Finder và nghe, hoặc: afplay output/voice_test/x.wav)
 """
+import re
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config  # noqa: E402
 
-config.TTS_ENGINE = "vixtts"
-from app.tts import VixTTS  # noqa: E402
+config.VOICE, config.VOICE_REF = "", None  # thử tất cả, không bị giọng trong .env chặn
+from app.tts import VieNeuTTS  # noqa: E402
 from app.utils import write_wav  # noqa: E402
 
 TEXT = sys.argv[1] if len(sys.argv) > 1 else (
@@ -22,33 +26,36 @@ TEXT = sys.argv[1] if len(sys.argv) > 1 else (
     "trong khi ánh nắng mặt trời chiếu xuống lại có màu trắng không?"
 )
 
-refs = sorted(set(config.VIXTTS_MODEL_DIR.rglob("*.wav")) | set((config.ROOT / "assets" / "voices").glob("*.wav")))
-if not refs:
-    raise SystemExit("Không thấy file giọng mẫu nào. Chạy python scripts/download_models.py")
+
+def slug(s):
+    s = "".join(c for c in unicodedata.normalize("NFD", s.replace("đ", "d").replace("Đ", "D"))
+                if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^a-zA-Z0-9]+", "-", s).strip("-").lower() or "voice"
+
 
 out_dir = config.OUTPUT_DIR / "voice_test"
 out_dir.mkdir(parents=True, exist_ok=True)
-tts = VixTTS()
-torch = tts.torch
-print(f"\nThử {len(refs)} giọng với câu: {TEXT}\n")
-for ref in refs:
-    t0 = time.time()
-    with torch.inference_mode():
-        tts.gpt_cond_latent, tts.speaker_embedding = tts.model.get_conditioning_latents(
-            audio_path=str(ref),
-            gpt_cond_len=tts.model.config.gpt_cond_len,
-            max_ref_length=tts.model.config.max_ref_len,
-            sound_norm_refs=tts.model.config.sound_norm_refs,
-        )
-    parts = [w for _, w in tts.synth_scene(TEXT)]
-    import numpy as np
+tts = VieNeuTTS()
+jobs = [(name, name, None) for _, name in tts.presets()]
+jobs += [(f"file {p.stem}", None, str(p)) for p in sorted((config.ROOT / "assets" / "voices").glob("*.wav"))]
+if not jobs:
+    raise SystemExit("Không lấy được danh sách giọng của VieNeu-TTS")
 
-    out = out_dir / f"{ref.stem}.wav"
-    write_wav(out, np.concatenate(parts), tts.sample_rate)
-    rel = ref.relative_to(config.ROOT) if ref.is_relative_to(config.ROOT) else ref
-    print(f"  {ref.stem:<18} -> {out.name}   ({time.time() - t0:.0f}s)   VOICE_REF={rel}")
+print(f"\nThử {len(jobs)} giọng với câu: {TEXT}\n")
+for label, voice, ref in jobs:
+    t0 = time.time()
+    tts.use_voice(voice, ref)
+    try:
+        wav = np.concatenate([w for _, w in tts.synth_scene(TEXT)])
+    except Exception as e:  # noqa: BLE001
+        print(f"  {label:<22} lỗi: {str(e)[:100]}")
+        continue
+    out = out_dir / f"{slug(label)}.wav"
+    write_wav(out, wav, tts.sample_rate)
+    hint = f'VOICE={voice}' if voice else f'VOICE_REF={Path(ref).relative_to(config.ROOT)}'
+    print(f"  {label:<22} -> {out.name:<26} ({time.time() - t0:.0f}s)   {hint}")
 
 print(f"\nXong. Nghe trong thư mục: {out_dir}")
-print("Ưng giọng nào thì copy dòng VOICE_REF=... tương ứng vào file .env")
+print("Ưng giọng nào thì copy dòng VOICE=... (hoặc VOICE_REF=...) tương ứng vào file .env")
 if sys.platform == "darwin":
     subprocess.run(["open", str(out_dir)])
