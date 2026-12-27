@@ -6,6 +6,7 @@ Mỗi trang có giới hạn ngày và lịch hẹn giờ riêng (output/fb_stat
 """
 import json
 import os
+import re
 import time
 import zlib
 from datetime import datetime
@@ -29,6 +30,20 @@ def _hours(spec):
     except ValueError:
         pass
     return 7, 22
+
+
+def _times(spec):
+    """'11:45, 19:30' hoặc ["11:45", "19:30"] -> [(11, 45), (19, 30)] đã sắp xếp; sai định dạng thì bỏ qua."""
+    items = spec if isinstance(spec, (list, tuple)) else str(spec or "").split(",")
+    out = set()
+    for it in items:
+        try:
+            h, m = str(it).strip().split(":")
+            if 0 <= int(h) < 24 and 0 <= int(m) < 60:
+                out.add((int(h), int(m)))
+        except ValueError:
+            continue
+    return sorted(out)
 
 
 class QueueLater(RuntimeError):
@@ -56,7 +71,13 @@ def load_pages():
                 "first_comment": p.get("first_comment", ""),
                 "posts_per_day": int(p.get("posts_per_day", config.FB_POSTS_PER_DAY)),
                 "post_hours": _hours(p.get("post_hours", config.FB_POST_HOURS)),
+                "post_times": _times(p.get("post_times", config.FB_POST_TIMES)),
+                "niche": p.get("niche", ""),
+                "audience": p.get("audience", ""),
+                "tone": p.get("tone", ""),
             }
+            if pages[key]["post_times"]:
+                pages[key]["posts_per_day"] = len(pages[key]["post_times"])
     elif config.FB_PAGE_ID and config.FB_PAGE_TOKEN:
         pages["default"] = {
             "key": "default", "name": "default", "id": config.FB_PAGE_ID, "token": config.FB_PAGE_TOKEN,
@@ -64,7 +85,10 @@ def load_pages():
             "daily_limit": config.FB_DAILY_LIMIT, "caption_suffix": "",
             "first_comment": config.FB_FIRST_COMMENT or "",
             "posts_per_day": config.FB_POSTS_PER_DAY, "post_hours": _hours(config.FB_POST_HOURS),
+            "post_times": _times(config.FB_POST_TIMES), "niche": "", "audience": "", "tone": "",
         }
+        if pages["default"]["post_times"]:
+            pages["default"]["posts_per_day"] = len(pages["default"]["post_times"])
     return pages
 
 
@@ -153,7 +177,10 @@ def get_status(page, video_id):
     return _json(r).get("status", {})
 
 
-def finish(page, video_id, description, mode, publish_ts=None):
+_no_extras = set()  # tham số tuỳ chọn Facebook đã từ chối trong lượt chạy này
+
+
+def finish(page, video_id, description, mode, publish_ts=None, title=""):
     data = {
         "access_token": page["token"],
         "video_id": video_id,
@@ -163,7 +190,42 @@ def finish(page, video_id, description, mode, publish_ts=None):
     }
     if mode == "scheduled":
         data["scheduled_publish_time"] = str(int(publish_ts))
-    return _json(requests.post(f"{_graph()}/{page['id']}/video_reels", data=data, timeout=60))
+    extras = {}
+    if config.FB_SEND_TITLE and title and "title" not in _no_extras:
+        extras["title"] = title[:100]
+    if config.FB_AI_LABEL and "is_ai_generated" not in _no_extras:
+        extras["is_ai_generated"] = "true"  # tự khai báo nội dung AI, đúng yêu cầu gắn nhãn của Meta
+    url = f"{_graph()}/{page['id']}/video_reels"
+    try:
+        return _json(requests.post(url, data={**data, **extras}, timeout=60))
+    except RuntimeError as e:
+        # chỉ thử lại khi lỗi đúng là do tham số tuỳ chọn (không thử lại mù, tránh đăng trùng)
+        bad = [k for k in extras if k in str(e)]
+        if not bad:
+            raise
+        _no_extras.update(bad)
+        log(f"    Facebook không nhận tham số {bad}, đăng lại không kèm các tham số này")
+        rest = {k: v for k, v in extras.items() if k not in bad}
+        return _json(requests.post(url, data={**data, **rest}, timeout=60))
+
+
+def upload_cover(page, video_id, cover_path):
+    """Thử đặt ảnh bìa (khung hình có tiêu đề). Facebook từ chối thì bỏ qua cho cả lượt chạy."""
+    if not config.FB_UPLOAD_COVER or "cover" in _no_extras or not Path(cover_path).exists():
+        return False
+    try:
+        with open(cover_path, "rb") as f:
+            _json(requests.post(
+                f"{_graph()}/{video_id}/thumbnails",
+                data={"access_token": page["token"], "is_preferred": "true"},
+                files={"source": ("cover.jpg", f, "image/jpeg")},
+                timeout=120,
+            ))
+        return True
+    except Exception as e:  # noqa: BLE001
+        _no_extras.add("cover")
+        log(f"    (Facebook không nhận ảnh bìa qua API: {str(e)[:120]}; bỏ qua bước này)")
+        return False
 
 
 def wait_processing(page, video_id, timeout=600):
@@ -423,6 +485,10 @@ def _check_daily_limit(ps, page):
 
 def _day_grid(page, day):
     """Các mốc giờ đăng trong 1 ngày, chia đều trong khung giờ của trang."""
+    if page.get("post_times"):  # giờ đăng cố định do người dùng chọn
+        grid = [datetime(day.year, day.month, day.day, h, m).timestamp() for h, m in page["post_times"]]
+        gaps = [b - a for a, b in zip(grid, grid[1:])]
+        return grid, (min(gaps) if gaps else 6 * 3600)
     h0, h1 = page["post_hours"]
     n = max(1, page["posts_per_day"])
     step = (h1 - h0) * 3600 / n
@@ -450,7 +516,7 @@ def _next_slot(ps, page, seed=0):
         for t in grid:
             if t < earliest or any(abs(t - x) < step * 0.5 for x in same_day):
                 continue
-            jitter = rnd.uniform(-0.15, 0.15) * step  # lệch vài phút cho tự nhiên, không đúng giờ tròn
+            jitter = rnd.uniform(-0.15, 0.15) * min(step, 3600)  # lệch vài phút, không đúng giờ tròn
             return int(max(earliest, t + jitter))
     raise QueueLater("lịch hẹn giờ đã kín 28 ngày tới")
 
@@ -458,9 +524,15 @@ def _next_slot(ps, page, seed=0):
 def _check_publish_now(ps, page):
     """Chế độ đăng ngay: chỉ đăng trong khung giờ, đủ số bài/ngày và cách bài trước đủ xa; nếu không thì để hàng chờ."""
     now = datetime.now()
-    h0, h1 = page["post_hours"]
-    if not (h0 <= now.hour < h1):
-        raise QueueLater(f"ngoài khung giờ đăng {h0}h-{h1}h")
+    if page.get("post_times"):  # chỉ đăng quanh các giờ đã chọn (trễ tối đa 45 phút)
+        grid, _ = _day_grid(page, now.date())
+        if not any(0 <= time.time() - t <= 45 * 60 for t in grid):
+            nxt = ", ".join(f"{h:02d}:{m:02d}" for h, m in page["post_times"])
+            raise QueueLater(f"chưa tới giờ đăng ({nxt})")
+    else:
+        h0, h1 = page["post_hours"]
+        if not (h0 <= now.hour < h1):
+            raise QueueLater(f"ngoài khung giờ đăng {h0}h-{h1}h")
     today = [t for t in ps.get("slots", []) if datetime.fromtimestamp(t).date() == now.date()]
     if len(today) >= page["posts_per_day"]:
         raise QueueLater(f"hôm nay đã đủ {page['posts_per_day']} bài")
@@ -488,6 +560,33 @@ def find_video(workdir):
     return max(vids, key=lambda p: p.stat().st_mtime)
 
 
+_HASHTAG = re.compile(r"#[\w]+", re.UNICODE)
+_LINK = re.compile(r"https?://|\bwww\.|\b[\w-]+\.(?:vn|com|net|org|io|me)/", re.I)
+_warned = set()
+
+
+def limit_hashtags(text, limit):
+    """Giữ tối đa `limit` hashtag đầu tiên (không trùng), xoá phần dư. Meta: không quá 5 hashtag."""
+    seen = []
+
+    def keep(m):
+        tag = m.group(0).lower()
+        if tag in seen:
+            return ""
+        if len(seen) >= limit:
+            return ""
+        seen.append(tag)
+        return m.group(0)
+
+    out = _HASHTAG.sub(keep, text)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return "\n".join(line.rstrip() for line in out.split("\n")).strip()
+
+
+def has_link(text):
+    return bool(_LINK.search(text or ""))
+
+
 def build_description(workdir, page):
     cap = Path(workdir) / "caption.txt"
     if cap.exists():
@@ -496,8 +595,21 @@ def build_description(workdir, page):
         sp = Path(workdir) / "script.json"
         text = read_json(sp).get("title", "") if sp.exists() else ""
     if page.get("caption_suffix"):
+        # hashtag sát nội dung của video được giữ trước; hashtag chung của trang bị cắt nếu vượt 5
         text = f"{text}\n\n{page['caption_suffix']}"
-    return text
+    if has_link(text) and page["key"] not in _warned:
+        _warned.add(page["key"])
+        log(f"  [{page['key']}] LƯU Ý: caption có link. Meta cho biết caption không có link được phân phối tốt hơn "
+            "(bỏ link khỏi caption_suffix trong pages.json nếu ưu tiên lượt xem)")
+    return limit_hashtags(text, config.MAX_HASHTAGS)
+
+
+def reel_title(workdir):
+    sp = Path(workdir) / "script.json"
+    if not sp.exists():
+        return ""
+    sc = read_json(sp)
+    return (sc.get("seo_title") or sc.get("title") or "").strip()
 
 
 def post_to_page(workdir, page, mode=None, force=False):
@@ -531,8 +643,9 @@ def post_to_page(workdir, page, mode=None, force=False):
     records[page["key"]] = {"video_id": video_id, "mode": mode, "status": "uploading", "time": time.time()}
     write_json(workdir / "facebook.json", records)
     upload_bytes(page, upload_url, video)
-    finish(page, video_id, build_description(workdir, page), mode, publish_ts)
+    finish(page, video_id, build_description(workdir, page), mode, publish_ts, reel_title(workdir))
     wait_processing(page, video_id)
+    upload_cover(page, video_id, workdir / "cover.jpg")
 
     rec = {
         "video_id": video_id, "mode": mode, "status": "done", "page": page["name"],

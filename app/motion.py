@@ -52,6 +52,40 @@ def pick_moves(n, seed):
     return moves
 
 
+def plan_shots(span_frames, fps, first_move, seed):
+    """Chia 1 cảnh ảnh tĩnh thành các "cú máy" ~SHOT_SECONDS giây: cú đầu toàn cảnh, các cú sau
+    cắt thẳng sang cận cảnh (punch-in) ở vị trí khác rồi lại toàn cảnh. Hình đổi liên tục dù chỉ có 1 ảnh.
+    Trả về list (tỉ lệ bắt đầu, tỉ lệ kết thúc, move)."""
+    sec = span_frames / fps
+    target = config.SHOT_SECONDS
+    n = 1 if target <= 0 else max(1, min(4, int(round(sec / target))))
+    if sec / n < 1.6:  # cú máy quá ngắn gây rối mắt
+        n = max(1, int(sec // 1.6))
+    rnd = random.Random(seed)
+    shots, prev = [], first_move
+    for j in range(n):
+        if j == 0:
+            move = _move_params(first_move, config.ZOOM_MAX)
+        elif j % 2 == 1:  # cận cảnh: phóng 1.22-1.3 lần, lệch tâm, trôi nhẹ
+            base = rnd.uniform(1.22, 1.3)
+            cx, cy = rnd.uniform(0.40, 0.60), rnd.uniform(0.38, 0.55)
+            dx, dy = rnd.uniform(-0.04, 0.04), rnd.uniform(-0.03, 0.03)
+            move = ((base, cx, cy), (base * 1.06, cx + dx, cy + dy))
+        else:  # quay lại toàn cảnh với hướng máy khác
+            pool = [m for m in MOVES if m.split("_")[0] != prev.split("_")[0]] or list(MOVES)
+            prev = rnd.choice(pool)
+            move = _move_params(prev, config.ZOOM_MAX)
+        shots.append((j / n, (j + 1) / n, move))
+    return shots
+
+
+def _shot_at(shots, prog):
+    for a, b, move in shots:
+        if prog < b or b >= 1.0:
+            return move, (prog - a) / max(b - a, 1e-6)
+    return shots[-1][2], 1.0
+
+
 def _ease(t):
     t = min(max(t, 0.0), 1.0)
     return 0.5 - 0.5 * math.cos(math.pi * t)  # chậm - nhanh - chậm như máy quay thật
@@ -85,7 +119,8 @@ def _init_worker(image_paths, moves, width, height):
 
 def _render_still(job):
     k, prog = job
-    return _frame(_W["src"][k], _W["moves"][k], prog).tobytes()
+    move, local = _shot_at(_W["moves"][k], prog)
+    return _frame(_W["src"][k], move, local).tobytes()
 
 
 # ---------------- Video thật ----------------
@@ -188,8 +223,8 @@ def _overlay_emoji(frame, emo, t, dur, side):
     if alpha < 1:
         img.putalpha(img.getchannel("A").point(lambda v: int(v * alpha)))
     W, H = config.WIDTH, config.HEIGHT
-    cx = int(W * (0.80 if side else 0.20))
-    cy = int(H * 0.30 + bob)
+    cx = int(W * (0.78 if side else 0.22))
+    cy = int(H * 0.36 + bob)  # dưới vùng tiêu đề/nhãn từ khoá, trên phụ đề
     frame.paste(img, (cx - img.width // 2, cy - img.height // 2), img)
 
 
@@ -211,8 +246,8 @@ def render(image_paths, frames_list, out_path, seed=0, clips=None, emojis=None):
     clips = clips or [None] * n
     emojis = emojis or [""] * n
     trans = max(0, int(round(config.TRANSITION_SEC * fps)))
-    moves = [_move_params(m, config.ZOOM_MAX) for m in pick_moves(n, seed)]
     spans = [f + (trans if i < n - 1 else 0) for i, f in enumerate(frames_list)]
+    moves = [plan_shots(spans[i], fps, m, seed + 31 * i) for i, m in enumerate(pick_moves(n, seed))]
     total = sum(frames_list)
     emo_px = int(W * 0.24)
     emo_imgs = [emoji_image(e, emo_px) if (config.EMOJI_ENABLED and e) else None for e in emojis]

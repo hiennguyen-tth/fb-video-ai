@@ -43,6 +43,7 @@ def main():
             ok("VieNeu-TTS", False, "pip install -r requirements-tts.txt")
     else:
         ok(config.TTS_ENGINE, True)
+    print("\nRà soát cấu hình theo lượt xem: python -m app.audit")
 
 
 if __name__ == "__main__":

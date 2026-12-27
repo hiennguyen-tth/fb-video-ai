@@ -1,0 +1,2 @@
+# Chạy bộ kiểm thử: python -m pytest tests -q
+pytest>=8

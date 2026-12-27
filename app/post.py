@@ -42,7 +42,8 @@ def show_queue(pages):
     for p in pages:
         up = sorted(t for t in state.get(p["key"], {}).get("slots", []) if t > time.time())
         h0, h1 = p["post_hours"]
-        print(f"  [{p['key']}] {p['posts_per_day']} bài/ngày, {h0}h-{h1}h: "
+        when = ("giờ " + ", ".join(f"{h:02d}:{m:02d}" for h, m in p["post_times"])) if p.get("post_times") else f"{h0}h-{h1}h"
+        print(f"  [{p['key']}] {p['posts_per_day']} bài/ngày, {when}: "
               + (", ".join(datetime.fromtimestamp(t).strftime("%d/%m %H:%M") for t in up[:12]) or "chưa có"))
 
 

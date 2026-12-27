@@ -18,9 +18,17 @@ def split_display(text, start, end, max_words):
     """Chia 1 câu dài thành nhiều dòng hiển thị ngắn, thời gian chia theo số ký tự."""
     words = text.split()
     groups, cur = [], []
-    for w in words:  # ưu tiên ngắt dòng sau dấu phẩy
+    punct = (",", ".", "!", "?", ";", ":")
+    for i, w in enumerate(words):  # ngắt theo cụm ý: ưu tiên ngắt ngay sau dấu câu
         cur.append(w)
-        if len(cur) >= max_words or (w.endswith(",") and len(cur) >= 3):
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        if w.endswith(punct) and len(cur) >= 2:
+            groups.append(cur)
+            cur = []
+        elif len(cur) >= max_words and not nxt.endswith(punct):  # từ kế tiếp kết thúc cụm thì gộp luôn
+            groups.append(cur)
+            cur = []
+        elif len(cur) > max_words:
             groups.append(cur)
             cur = []
     if cur:
@@ -52,8 +60,8 @@ def _karaoke(text, dur):
     return " ".join(parts)
 
 
-def build_ass(events, path, title=None, title_end=0.0):
-    """events: list (start, end, text) tính theo giây."""
+def build_ass(events, path, title=None, title_end=0.0, keywords=None):
+    """events: list (start, end, text) tính theo giây. keywords: list (start, end, text) nhãn in to đầu cảnh."""
     W, H = config.WIDTH, config.HEIGHT
     fs = config.SUB_FONT_SIZE
     lines = [
@@ -70,17 +78,25 @@ def build_ass(events, path, title=None, title_end=0.0):
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         # karaoke: chữ trắng (Secondary) đổi sang vàng (Primary) khi được đọc tới
         f"Style: Sub,{config.SUB_FONT},{fs},{'&H0000E5FF' if config.SUB_KARAOKE else '&H00FFFFFF'},&H00FFFFFF,&H00000000,&H80000000,"
-        f"-1,0,0,0,100,100,0,0,1,6,2,2,80,80,{int(H * 0.2)},1",
-        f"Style: Title,{config.SUB_FONT},{int(fs * 1.05)},&H0000E5FF,&H00FFFFFF,&H00000000,&H80000000,"
-        f"-1,0,0,0,100,100,0,0,1,7,3,8,70,70,{int(H * 0.11)},1",
+        f"-1,0,0,0,100,100,0,0,1,7,2,2,90,90,{int(H * config.SUB_MARGIN_BOTTOM)},1",
+        f"Style: Title,{config.SUB_FONT},{int(fs * 1.12)},&H0000E5FF,&H00FFFFFF,&H00000000,&H80000000,"
+        f"-1,0,0,0,100,100,0,0,1,8,3,8,90,90,{int(H * config.TITLE_MARGIN_TOP)},1",
+        # nhãn từ khoá: chữ đen trên nền vàng (BorderStyle 3 = hộp nền), cùng vị trí với tiêu đề
+        f"Style: Key,{config.SUB_FONT},{int(fs * 0.9)},&H00000000,&H00000000,&H0000E5FF,&H0000E5FF,"
+        f"-1,0,0,0,100,100,0,0,3,14,0,8,90,90,{int(H * config.TITLE_MARGIN_TOP)},1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     if title and title_end > 0:
         lines.append(
-            f"Dialogue: 1,{_ts(0)},{_ts(title_end)},Title,,0,0,0,,{{\\fad(200,300)}}{_esc(title.upper())}"
+            # không mờ dần lúc vào: khung hình ĐẦU TIÊN phải có sẵn chữ (đó là thứ người lướt thấy trước)
+            f"Dialogue: 1,{_ts(0)},{_ts(title_end)},Title,,0,0,0,,{{\\fad(0,250)}}{_esc(title.upper())}"
         )
+    pop = r"{\fad(60,180)\fscx70\fscy70\t(0,140,\fscx104\fscy104)\t(140,220,\fscx100\fscy100)}"
+    for start, end, text in keywords or []:
+        if text and end > start:
+            lines.append(f"Dialogue: 1,{_ts(start)},{_ts(end)},Key,,0,0,0,,{pop}{_esc(text.upper())}")
     # hiệu ứng: hiện mờ nhanh + nảy từ 85% lên 100% kích thước
     anim = r"{\fad(70,0)\fscx85\fscy85\t(0,150,\fscx100\fscy100)}" if config.SUB_ANIM else ""
     for start, end, text in events:

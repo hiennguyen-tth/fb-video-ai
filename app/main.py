@@ -29,12 +29,27 @@ from app.utils import log, read_json, read_wav, require_ffmpeg, slugify, write_j
 LEAD, GAP, TAIL = 0.15, 0.12, 0.35  # khoảng lặng: đầu cảnh, giữa câu, cuối cảnh (giây)
 
 
-def step_script(workdir, topic, args):
+def page_profile(selector):
+    """Lĩnh vực / người xem / giọng điệu của trang sẽ đăng (trang đầu tiên trong danh sách)."""
+    if not selector:
+        return None
+    from app import facebook
+
+    pages = facebook.load_pages()
+    keys = list(pages) if selector == "all" else [k.strip() for k in selector.split(",")]
+    for k in keys:
+        p = pages.get(k)
+        if p and (p.get("niche") or p.get("audience")):
+            return {x: p.get(x, "") for x in ("niche", "audience", "tone")}
+    return None
+
+
+def step_script(workdir, topic, args, profile=None):
     path = workdir / "script.json"
     if path.exists():
         log("Dùng script.json có sẵn")
         return read_json(path)
-    script = llm.generate_script(topic, args.scenes, args.seconds)
+    script = llm.generate_script(topic, args.scenes, args.seconds, profile)
     write_json(path, script)
     log(f"Kịch bản: \"{script['title']}\" ({len(script['scenes'])} cảnh, viết bởi {script['llm']})")
     if args.review:
@@ -133,8 +148,8 @@ def step_timeline(workdir, audio_results, script):
     """Làm tròn độ dài mỗi cảnh theo số frame để hình và tiếng khớp tuyệt đối."""
     fps = config.FPS
     sr = audio_results[0][1]
-    narration, events, frames_list, offset = [], [], [], 0.0
-    for data, _, meta in audio_results:
+    narration, events, keywords, frames_list, offset = [], [], [], [], 0.0
+    for i, (data, _, meta) in enumerate(audio_results):
         frames = math.ceil(len(data) / sr * fps)
         exact = frames / fps
         padded = np.zeros(int(round(exact * sr)), np.float32)
@@ -144,6 +159,9 @@ def step_timeline(workdir, audio_results, script):
             events += subtitles.split_display(
                 m["text"], offset + m["start"], offset + m["end"], config.SUB_MAX_WORDS
             )
+        kw = script["scenes"][i].get("keyword", "") if i < len(script["scenes"]) else ""
+        if config.KEYWORD_ENABLED and kw and i > 0 and exact > 1.6:  # cảnh 1 đã có tiêu đề ở vị trí này
+            keywords.append((offset + 0.12, offset + min(2.4, exact - 0.25), kw))
         frames_list.append(frames)
         offset += exact
     write_wav(workdir / "narration.wav", np.concatenate(narration), sr)
@@ -151,7 +169,8 @@ def step_timeline(workdir, audio_results, script):
     subtitles.build_ass(
         events, workdir / "subs.ass",
         title=script.get("title") if config.SHOW_TITLE else None,
-        title_end=min(first_scene, 4.0),
+        title_end=min(first_scene, 3.5),
+        keywords=keywords,
     )
     return frames_list, offset
 
@@ -181,8 +200,19 @@ def step_video(workdir, image_paths, frames_list, out_name, script=None):
 
 def write_caption(workdir, script):
     text = script.get("caption", "").strip()
-    tags = " ".join(script.get("hashtags", []))
+    tags = " ".join(llm.clean_hashtags(script.get("hashtags", []), config.MAX_HASHTAGS))
     (workdir / "caption.txt").write_text(f"{text}\n\n{tags}\n", encoding="utf-8")
+
+
+def write_cover(workdir, video_name):
+    """Ảnh bìa = khung hình đầu có sẵn tiêu đề (dùng làm thumbnail khi đăng)."""
+    from app.utils import run
+
+    try:
+        run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.4", "-i", str(workdir / video_name),
+             "-frames:v", "1", "-q:v", "3", str(workdir / "cover.jpg")])
+    except Exception as e:  # noqa: BLE001
+        log(f"  (không tạo được ảnh bìa: {str(e)[:80]})")
 
 
 def make_video(topic, tts, args, workdir=None, page_sel=None):
@@ -191,8 +221,14 @@ def make_video(topic, tts, args, workdir=None, page_sel=None):
         workdir = config.OUTPUT_DIR / f"{datetime.now():%Y-%m-%d_%H%M}_{slugify(topic)}"
     workdir.mkdir(parents=True, exist_ok=True)
     log(f"=== {topic or workdir.name} -> {workdir}")
+    if topic:
+        from app.topics import format_risk
 
-    script = step_script(workdir, topic, args)
+        risk = format_risk(topic)
+        if risk:
+            log(f"  LƯU Ý: chủ đề có vẻ {risk}; video chỉ có giọng đọc + hình minh hoạ nên dễ lệch kỳ vọng người xem")
+
+    script = step_script(workdir, topic, args, page_profile(page_sel or args.post))
     est = [max(3.0, len(sc["narration"].split()) / 2.6) for sc in script["scenes"]]  # ước lượng giây/cảnh
     clips = step_clips(workdir, script, est)
     script["_clips"] = clips
@@ -203,6 +239,7 @@ def make_video(topic, tts, args, workdir=None, page_sel=None):
     out_name = f"{slugify(script.get('title') or topic)}.mp4"
     step_video(workdir, image_paths, frames_list, out_name, script)
     write_caption(workdir, script)
+    write_cover(workdir, out_name)
     if not args.keep_temp:
         from app.clean import slim_folder
 
@@ -270,7 +307,7 @@ def main():
             if sel:
                 facebook.check_config(sel)
     tts = build_tts(args.tts)  # nạp model 1 lần cho cả loạt video
-    ok, failed = [], []
+    ok, failed, skipped = [], [], []
     for idx, (topic, wd, page_sel) in enumerate(jobs):
         from app.clean import disk_free_gb, queued_count
 
@@ -287,10 +324,19 @@ def main():
             ok.append(make_video(topic or "", tts, args, wd, page_sel))
         except KeyboardInterrupt:
             raise
+        except llm.WeakScript as e:  # thà bỏ một chủ đề còn hơn đăng một video nhạt
+            log(f"BỎ QUA '{topic}': {e}")
+            skipped.append(topic)
+            if wd is None:
+                for d in config.OUTPUT_DIR.glob(f"*_{slugify(topic)}"):
+                    if d.is_dir() and not any(d.iterdir()):
+                        d.rmdir()
         except Exception as e:  # noqa: BLE001 - 1 video lỗi không làm dừng cả loạt
             log(f"LỖI với '{topic or wd}': {e}")
             failed.append(topic or str(wd))
-    log(f"Tổng kết: {len(ok)} thành công, {len(failed)} lỗi")
+    log(f"Tổng kết: {len(ok)} thành công, {len(failed)} lỗi, {len(skipped)} chủ đề bị loại vì kịch bản yếu")
+    for t in skipped:
+        log(f"  - loại: {t} (đổi cách đặt chủ đề cho cụ thể hơn, hoặc: python -m app.topics)")
     for f in failed:
         log(f"  - lỗi: {f} (chạy lại bằng --resume <thư mục> để làm tiếp)")
 

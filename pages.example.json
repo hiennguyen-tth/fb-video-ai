@@ -1,27 +1,36 @@
 {
-  "_ghi_chu": "Copy thành pages.json (hoặc để scripts/fb_token.py tự tạo). Key (khoahoc, nauan) là tên ngắn bạn tự đặt. first_comment: bình luận đầu tiên do Trang tự đăng (đặt link ở đây để link bấm được và không bị giảm tiếp cận). Muốn link riêng cho 1 video: tạo file comment.txt trong thư mục video đó. posts_per_day/post_hours: số bài mỗi ngày và khung giờ đăng của từng trang.",
+  "_ghi_chu": "Copy thành pages.json (hoặc để scripts/fb_token.py tự tạo rồi điền thêm). Key (khoahoc, nauan) là tên ngắn bạn tự đặt. niche/audience/tone: AI viết kịch bản và gợi ý chủ đề theo đúng người xem của trang, càng cụ thể càng tốt. post_times: giờ đăng cố định mỗi ngày (bỏ trống thì chia đều theo posts_per_day trong post_hours). caption_suffix: không chèn link, tối đa 1-2 hashtag đúng lĩnh vực. Kiểm tra cấu hình: python -m app.audit",
   "khoahoc": {
     "name": "Khoa Học Vui",
     "id": "1234567890",
     "token": "EAAB...",
     "enabled": true,
+    "niche": "giải thích hiện tượng khoa học quanh ta bằng ví dụ đời thường",
+    "audience": "học sinh, sinh viên và người đi làm 16-35 tuổi tò mò, thích biết 'vì sao'",
+    "tone": "hào hứng, dí dỏm, nói như bạn bè, không dùng thuật ngữ khó",
     "mode": "scheduled",
-    "interval_min": 90,
+    "post_times": [
+      "11:45",
+      "19:30",
+      "21:15"
+    ],
     "daily_limit": 25,
-    "caption_suffix": "Theo dõi Khoa Học Vui để biết thêm điều thú vị mỗi ngày!",
-    "first_comment": "📖 Đọc bài đầy đủ tại đây: https://example.com/bai-viet",
-    "posts_per_day": 6,
-    "post_hours": "7-22"
+    "caption_suffix": "#khoahoc",
+    "first_comment": ""
   },
   "nauan": {
     "name": "Bếp Nhà Mình",
     "id": "9876543210",
     "token": "EAAB...",
     "enabled": true,
-    "mode": "published",
-    "caption_suffix": "",
-    "first_comment": "",
-    "posts_per_day": 6,
-    "post_hours": "7-22"
+    "niche": "mẹo nấu ăn nhanh, sai lầm thường gặp trong bếp và cách sửa",
+    "audience": "người đi làm bận rộn và các bà nội trợ 22-45 tuổi tự nấu cơm nhà",
+    "tone": "gần gũi, thực tế, nói như chị em chỉ nhau",
+    "mode": "scheduled",
+    "posts_per_day": 3,
+    "post_hours": "7-22",
+    "daily_limit": 25,
+    "caption_suffix": "#nauan",
+    "first_comment": ""
   }
 }

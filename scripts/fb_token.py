@@ -3,7 +3,8 @@
 Cách dùng:
   1. Điền FB_APP_ID, FB_APP_SECRET vào .env
   2. Graph API Explorer: chọn app, thêm quyền pages_show_list, pages_read_engagement,
-     pages_manage_posts -> Generate Access Token (tick chọn mọi fanpage muốn đăng) -> copy token
+     pages_manage_posts, read_insights (để xem số liệu bằng python -m app.stats)
+     -> Generate Access Token (tick chọn mọi fanpage muốn đăng) -> copy token
   3. python scripts/fb_token.py <token_vừa_copy>
   4. Mở pages.json: đổi tên key cho dễ nhớ, tắt trang không dùng ("enabled": false), chỉnh mode
 
@@ -72,7 +73,8 @@ for p in pages:
             "name": p["name"], "id": p["id"], "token": p["access_token"],
             "enabled": can_post, "mode": config.FB_POST_MODE,
             "interval_min": config.FB_SCHEDULE_INTERVAL_MIN,
-            "daily_limit": config.FB_DAILY_LIMIT, "caption_suffix": "",
+            "daily_limit": config.FB_DAILY_LIMIT, "caption_suffix": "", "first_comment": "",
+            "niche": "", "audience": "", "tone": "", "post_times": [],
         }
         status = "thêm mới" + ("" if can_post else " (TẮT: không có quyền đăng)")
     print(f"  {key:<20} {p['name']}  -> {status}")

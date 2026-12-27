@@ -80,7 +80,7 @@ FPS = env_int("FPS", 30)
 VIDEO_ENCODER = env("VIDEO_ENCODER", "auto")  # auto | h264_videotoolbox | libx264
 ZOOM_MAX = env_float("ZOOM_MAX", 1.15)
 MOTION_ENGINE = env("MOTION_ENGINE", "smooth")  # smooth (mượt, có chuyển cảnh) | ffmpeg (kiểu cũ, nhanh hơn)
-TRANSITION_SEC = env_float("TRANSITION_SEC", 0.45)  # thời gian mờ dần giữa 2 cảnh, 0 = cắt thẳng
+TRANSITION_SEC = env_float("TRANSITION_SEC", 0.25)  # thời gian mờ dần giữa 2 cảnh, 0 = cắt thẳng
 MOTION_WORKERS = env_int("MOTION_WORKERS", 0)  # 0 = tự chọn theo số nhân CPU
 SUB_ANIM = env_bool("SUB_ANIM", True)  # phụ đề bật nảy nhẹ khi xuất hiện
 SUB_KARAOKE = env_bool("SUB_KARAOKE", True)  # chữ đổi màu theo từng từ đang đọc
@@ -101,14 +101,24 @@ MUSIC_VOLUME = env_float("MUSIC_VOLUME", 0.12)
 MUSIC_DIR = ROOT / "assets" / "music"
 FONTS_DIR = ROOT / "assets" / "fonts"
 SUB_FONT = env("SUB_FONT", "Arial")
-SUB_FONT_SIZE = env_int("SUB_FONT_SIZE", 74)
-SUB_MAX_WORDS = env_int("SUB_MAX_WORDS", 7)
+SUB_FONT_SIZE = env_int("SUB_FONT_SIZE", 84)
+SUB_MAX_WORDS = env_int("SUB_MAX_WORDS", 4)  # 3-4 từ mỗi lần hiện: đọc kịp trên điện thoại
+# Vùng an toàn của Reels: 35% dưới (caption, nút bấm) và ~14% trên bị giao diện che
+SUB_MARGIN_BOTTOM = env_float("SUB_MARGIN_BOTTOM", 0.37)
+TITLE_MARGIN_TOP = env_float("TITLE_MARGIN_TOP", 0.15)
+KEYWORD_ENABLED = env_bool("KEYWORD_ENABLED", True)  # nhãn từ khoá in to đầu mỗi cảnh
+SHOT_SECONDS = env_float("SHOT_SECONDS", 3.0)  # ảnh tĩnh: đổi góc máy mỗi ~3 giây (0 = tắt)
 SHOW_TITLE = env_bool("SHOW_TITLE", True)
 
 # ---------- Kịch bản ----------
 DEFAULT_SCENES = env_int("DEFAULT_SCENES", 6)
-SCRIPT_REVIEW = env_bool("SCRIPT_REVIEW", True)  # thêm 1 lượt AI biên tập lại kịch bản
-DEFAULT_SECONDS = env_int("DEFAULT_SECONDS", 45)
+DEFAULT_SECONDS = env_int("DEFAULT_SECONDS", 32)  # 25-40 giây: đủ kể trọn một ý, dễ được xem hết
+MIN_WORDS_SENTENCE = env_int("MIN_WORDS_SENTENCE", 6)  # câu ngắn hơn mức này sẽ được gộp khi đọc
+# Cổng chất lượng: AI chấm kịch bản (hook, cụ thể, mạch, kết, trung thực), chưa đạt thì viết lại
+SCRIPT_REVIEW = env_bool("SCRIPT_REVIEW", True)
+SCRIPT_MIN_SCORE = env_float("SCRIPT_MIN_SCORE", 7)  # dưới mức này: viết lại theo lỗi được nêu
+SCRIPT_REJECT_SCORE = env_float("SCRIPT_REJECT_SCORE", 5.5)  # viết lại rồi vẫn dưới mức này: bỏ chủ đề
+SCRIPT_MAX_REWRITES = env_int("SCRIPT_MAX_REWRITES", 1)
 OUTPUT_DIR = env_path("OUTPUT_DIR", "output")
 
 # ---------- Đăng Facebook Fanpage ----------
@@ -123,8 +133,14 @@ FB_DAILY_LIMIT = env_int("FB_DAILY_LIMIT", 25)  # Meta giới hạn 30 reels/24h
 FB_FIRST_COMMENT = env("FB_FIRST_COMMENT", "")
 # Rải bài: mỗi trang tối đa FB_POSTS_PER_DAY bài/ngày, chia đều trong khung giờ FB_POST_HOURS.
 # Dư thì hẹn sang ngày sau (scheduled) hoặc để hàng chờ, chạy nền tự đăng tiếp (published).
-FB_POSTS_PER_DAY = env_int("FB_POSTS_PER_DAY", 6)
+FB_POSTS_PER_DAY = env_int("FB_POSTS_PER_DAY", 3)  # ít mà chất: đăng dày nội dung giống nhau dễ bị giảm phân phối
 FB_POST_HOURS = env("FB_POST_HOURS", "7-22")
+# Giờ đăng cố định, ví dụ "11:45,19:30,21:15" (ưu tiên hơn FB_POSTS_PER_DAY/FB_POST_HOURS); trống = chia đều
+FB_POST_TIMES = env("FB_POST_TIMES", "")
+FB_AI_LABEL = env_bool("FB_AI_LABEL", True)  # khai báo video tạo bằng AI với Facebook (is_ai_generated)
+FB_SEND_TITLE = env_bool("FB_SEND_TITLE", True)  # gửi tiêu đề Reel (seo_title)
+FB_UPLOAD_COVER = env_bool("FB_UPLOAD_COVER", True)  # thử đặt ảnh bìa có tiêu đề (bỏ qua nếu Facebook từ chối)
+MAX_HASHTAGS = env_int("MAX_HASHTAGS", 5)
 FB_SPREAD_PUBLISHED = env_bool("FB_SPREAD_PUBLISHED", True)  # bình luận đầu tiên (link) khi chỉ dùng 1 trang qua .env
 # Nhiều fanpage: khai báo trong pages.json (tạo tự động bằng scripts/fb_token.py).
 # Không có pages.json thì dùng 1 trang từ FB_PAGE_ID/FB_PAGE_TOKEN ở trên.
